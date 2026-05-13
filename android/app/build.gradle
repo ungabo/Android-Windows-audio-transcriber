@@ -1,0 +1,25 @@
+import java.util.TimeZone
+
+plugins {
+    id "com.android.application"
+}
+
+def buildTimestampUtc = new Date().format("yyyy-MM-dd HH:mm:ss 'UTC'", TimeZone.getTimeZone("UTC"))
+
+android {
+    namespace "com.audiotranscriber.app"
+    compileSdk 35
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    defaultConfig {
+        applicationId "com.audiotranscriber.app"
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName "0.1.0"
+        buildConfigField "String", "BUILD_TIMESTAMP_UTC", "\"${buildTimestampUtc}\""
+    }
+}

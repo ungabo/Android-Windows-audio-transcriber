@@ -1,0 +1,9 @@
+android/.gradle/
+android/.tools/
+android/local.properties
+android/app/build/
+dist/
+dist/*.log
+dist/*smoke*.json
+__pycache__/
+*.pyc
