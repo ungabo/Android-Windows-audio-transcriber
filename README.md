@@ -32,6 +32,37 @@ http://10.0.0.211:8765
 
 If Windows Firewall blocks the phone, allow Python on private networks or add an inbound rule for TCP port `8765`.
 
+## Stable WAMP Bridge
+
+For the most stable phone connection, let WAMP be the URL the Android app talks to and let WAMP forward requests to the local transcription service:
+
+```text
+Android app -> WAMP -> http://127.0.0.1:8765 -> Parakeet/Whisper
+```
+
+Recommended Android app server URL:
+
+```text
+http://your-wamp-host/audio-transcriber
+```
+
+Bridge files are in:
+
+```text
+D:\__MY APPS\audio transcriber\windows-service\wamp-bridge
+```
+
+Use `apache-audio-transcriber-proxy.conf` when WAMP Apache proxy modules are available. Use `php-relay` as a fallback if you need a drop-in WAMP web folder.
+
+To make the local Parakeet/Whisper server come back after reboot/logon:
+
+```powershell
+cd "D:\__MY APPS\audio transcriber\windows-service"
+.\install-startup-task.ps1
+```
+
+The installer creates a hidden Startup watchdog shortcut. After Windows login, it checks once per minute and starts the local transcription server on `127.0.0.1:8765` if it is not already running. That local address is intended to be reached through WAMP instead of directly from the phone.
+
 ## Install The APK
 
 With ADB:

@@ -989,7 +989,7 @@ class Handler(BaseHTTPRequestHandler):
     def send_cors_headers(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-File-Name")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-File-Name, X-Transcriber-Token")
         self.send_header("Cache-Control", "no-store")
 
     def send_json(self, status: int, payload: dict[str, Any]) -> None:

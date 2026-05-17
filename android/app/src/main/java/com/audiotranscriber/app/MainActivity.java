@@ -64,7 +64,8 @@ public class MainActivity extends Activity {
     private static final int SOFT_RED = 0xfffff1ed;
 
     private static final String DEFAULT_ENGINE = "parakeet";
-    private static final String DEFAULT_SERVER_URL = "http://10.0.0.211:8765";
+    private static final String DEFAULT_SERVER_URL = "http://10.0.0.211/audio-transcriber";
+    private static final String PREVIOUS_DIRECT_SERVER_URL = "http://10.0.0.211:8765";
     private static final int JOB_POLL_INTERVAL_MS = 1500;
     private static final int JOB_MAX_POLLS = 7200;
 
@@ -82,6 +83,10 @@ public class MainActivity extends Activity {
         db = new Db(this);
         if (TextUtils.isEmpty(db.setting("engine", ""))) {
             db.setSetting("engine", DEFAULT_ENGINE);
+        }
+        String savedServer = db.setting("server_url", "");
+        if (TextUtils.isEmpty(savedServer) || PREVIOUS_DIRECT_SERVER_URL.equals(normalizeServerUrl(savedServer))) {
+            db.setSetting("server_url", DEFAULT_SERVER_URL);
         }
         safeScreen(this::showHome);
     }
@@ -106,10 +111,6 @@ public class MainActivity extends Activity {
         TextView h = text(title, 30, INK, true);
         h.setPadding(0, dp(2), 0, dp(4));
         root.addView(h);
-
-        TextView build = text("v" + BuildConfig.VERSION_NAME + " | " + BuildConfig.BUILD_TIMESTAMP_UTC, 10, MUTED, false);
-        build.setPadding(0, 0, 0, dp(8));
-        root.addView(build);
 
         LinearLayout nav = row();
         nav.setBackground(rounded(SURFACE, dp(20), LINE));
@@ -140,7 +141,7 @@ public class MainActivity extends Activity {
     private void showHome() {
         base("Audio Transcriber");
         setBusy(false);
-        setStatus("Pick audio on this phone. The Windows service reports progress while it transcribes, then deletes temp audio after the request.");
+        setStatus("Ready.");
 
         LinearLayout setup = card();
         setup.addView(text("Windows service", 18, INK, true));
@@ -156,12 +157,10 @@ public class MainActivity extends Activity {
         root.addView(setup);
 
         section("Engine");
-        root.addView(text("Parakeet uses the local NVIDIA runtime when available. Compare runs Whisper and Parakeet on the same upload, then saves the faster result.", 14, MUTED, false));
         root.addView(enginePicker());
 
         LinearLayout pick = card();
         pick.addView(text("New transcript", 18, INK, true));
-        pick.addView(text("Audio is streamed to Windows and is not kept by the app or by the service after processing.", 14, MUTED, false));
         Button choose = button("Choose audio file", v -> chooseAudio());
         LinearLayout.LayoutParams chooseParams = new LinearLayout.LayoutParams(-1, -2);
         chooseParams.setMargins(0, dp(8), 0, 0);
@@ -182,28 +181,35 @@ public class MainActivity extends Activity {
     private void showSettings() {
         base("Settings");
         setBusy(false);
-        setStatus("Use the LAN URL printed by the Windows service, usually something like http://192.168.x.x:8765.");
+        setStatus("Connection settings.");
 
         section("Connection");
-        EditText serverInput = input("http://your-windows-ip:8765");
+        EditText serverInput = input("http://your-windows-host/audio-transcriber");
         serverInput.setText(serverUrlSetting());
         root.addView(serverInput);
+        section("Relay token");
+        EditText tokenInput = input("optional shared token");
+        tokenInput.setText(relayTokenSetting());
+        root.addView(tokenInput);
         LinearLayout connectionActions = row();
         connectionActions.addView(button("Save", v -> {
             hideKeyboard(serverInput);
+            hideKeyboard(tokenInput);
             db.setSetting("server_url", normalizeServerUrl(serverInput.getText().toString()));
+            db.setSetting("relay_token", tokenInput.getText().toString().trim());
             setStatus("Server URL saved.");
         }));
         connectionActions.addView(secondaryButton("Test", v -> {
             hideKeyboard(serverInput);
+            hideKeyboard(tokenInput);
             db.setSetting("server_url", normalizeServerUrl(serverInput.getText().toString()));
+            db.setSetting("relay_token", tokenInput.getText().toString().trim());
             testConnection();
         }));
         root.addView(connectionActions);
 
         section("Engine");
         root.addView(enginePicker());
-        root.addView(text("Whisper is CPU-friendly and predictable. Parakeet is usually faster on this Windows machine because CUDA is available. Compare is best for short benchmark clips.", 14, MUTED, false));
 
         section("Storage");
         root.addView(text(db.countTranscripts() + " saved text transcript(s) on this phone.", 16, INK, false));
@@ -216,7 +222,7 @@ public class MainActivity extends Activity {
     private void showSaved() {
         base("Saved");
         setBusy(false);
-        setStatus("Only transcript text is saved here. Audio files are not saved by this app.");
+        setStatus("Saved transcripts.");
         ArrayList<Transcript> items = db.transcripts(500);
         if (items.isEmpty()) {
             root.addView(emptyState("No saved transcripts yet."));
@@ -242,7 +248,7 @@ public class MainActivity extends Activity {
 
         LinearLayout transcript = card();
         transcript.addView(text("Live transcript", 18, INK, true));
-        liveTranscriptText = text("Transcript text will appear here as soon as the Windows service returns partial text.", 16, MUTED, false);
+        liveTranscriptText = text("Waiting for transcript...", 16, MUTED, false);
         liveTranscriptText.setTextIsSelectable(true);
         liveTranscriptText.setLineSpacing(0, 1.12f);
         liveTranscriptText.setPadding(0, dp(8), 0, 0);
@@ -449,6 +455,7 @@ public class MainActivity extends Activity {
         connection.setRequestMethod("POST");
         connection.setDoOutput(true);
         connection.setRequestProperty("User-Agent", "AudioTranscriberAndroid/1.0");
+        applyAuthHeader(connection);
         connection.setRequestProperty("Content-Type", TextUtils.isEmpty(info.mimeType) ? "application/octet-stream" : info.mimeType);
         connection.setRequestProperty("X-File-Name", URLEncoder.encode(info.displayName, "UTF-8"));
         if (info.size > 0) {
@@ -511,6 +518,7 @@ public class MainActivity extends Activity {
         connection.setReadTimeout(readTimeout);
         connection.setRequestMethod("GET");
         connection.setRequestProperty("User-Agent", "AudioTranscriberAndroid/1.0");
+        applyAuthHeader(connection);
         int code = connection.getResponseCode();
         String body = readConnectionBody(connection, code);
         if (code >= 400) {
@@ -585,6 +593,17 @@ public class MainActivity extends Activity {
 
     private String serverUrlSetting() {
         return normalizeServerUrl(db.setting("server_url", DEFAULT_SERVER_URL));
+    }
+
+    private String relayTokenSetting() {
+        return db.setting("relay_token", "").trim();
+    }
+
+    private void applyAuthHeader(HttpURLConnection connection) {
+        String token = relayTokenSetting();
+        if (!TextUtils.isEmpty(token)) {
+            connection.setRequestProperty("X-Transcriber-Token", token);
+        }
     }
 
     private String normalizeServerUrl(String value) {
